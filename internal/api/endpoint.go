@@ -677,13 +677,46 @@ func buildTunnelFromInstance(endpointID int64, inst nodepass.InstanceResult) *mo
 	return tunnel
 }
 
-// refreshTunnels 同步指定端点的隧道信息（兼容旧入口）。
+// refreshTunnels 同步指定端点的隧道信息。
 //
-// 现在只做“主控 → 面板”的新增/更新，不再自动删除面板独有记录：
-// 删除必须先经过同步预览（syncPreview）并由操作者确认（syncApply）。
+// 新装主控（实例列表为空）而面板仍有该主控的实例时，把面板记录推送到主控：
+// 这等价于原来的“备份实例 → 同步 → 恢复实例”流程，但只需点一次同步。
+// 其余情况保持原有行为：以主控为准新增/更新，并删除主控上已不存在的面板记录。
 func (h *EndpointHandler) refreshTunnels(endpointID int64) error {
-	_, err := h.performPullSync(endpointID, false, false, nil)
+	panel, err := h.loadPanelTunnels(endpointID)
+	if err != nil {
+		return err
+	}
+	master, err := nodepass.GetInstances(endpointID)
+	if err != nil {
+		return fmt.Errorf("获取实例列表失败: %v", err)
+	}
+
+	if shouldPushOnSync(len(usableMasterInstances(master)), len(panel)) {
+		log.Infof("[Sync] 端点 %d: 主控无实例、面板有 %d 条记录，按恢复实例处理", endpointID, len(panel))
+		result, err := h.performPushSync(endpointID)
+		if err != nil {
+			return err
+		}
+		if result.Failed > 0 {
+			return fmt.Errorf("恢复实例：成功 %d 个，失败 %d 个，请查看服务日志",
+				result.Created+result.Adopted, result.Failed)
+		}
+		if result.Created+result.Adopted == 0 && result.Skipped > 0 {
+			return fmt.Errorf("没有可恢复的实例：%d 条面板记录缺少可用的配置行", result.Skipped)
+		}
+		return nil
+	}
+
+	_, err = h.performPullSync(endpointID, true, false, nil)
 	return err
+}
+
+// shouldPushOnSync 判断“同步实例”是否应改为“面板 → 主控”。
+// 仅当新装/重装的主控返回 0 个实例、而面板仍有该主控记录时成立；
+// 这时原来的拉取逻辑会把面板记录全部删除（以前只能靠先备份再恢复找回来）。
+func shouldPushOnSync(masterCount, panelCount int) bool {
+	return masterCount == 0 && panelCount > 0
 }
 
 // testEndpointConnection 测试端点连接是否可用

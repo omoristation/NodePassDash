@@ -330,3 +330,21 @@ func TestAttachInstanceToTunnelMergesSSERow(t *testing.T) {
 		t.Fatalf("operation log not moved")
 	}
 }
+
+func TestShouldPushOnSync(t *testing.T) {
+	cases := []struct {
+		master int
+		panel  int
+		want   bool
+	}{
+		{master: 0, panel: 3, want: true},  // 新装主控 + 面板有记录 → 推送
+		{master: 0, panel: 0, want: false}, // 两边都空
+		{master: 2, panel: 3, want: false}, // 主控有实例 → 保持原有拉取逻辑
+		{master: 1, panel: 0, want: false},
+	}
+	for _, c := range cases {
+		if got := shouldPushOnSync(c.master, c.panel); got != c.want {
+			t.Errorf("shouldPushOnSync(%d, %d) = %v, want %v", c.master, c.panel, got, c.want)
+		}
+	}
+}

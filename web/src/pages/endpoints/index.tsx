@@ -85,7 +85,6 @@ import { buildApiUrl, formatUrlWithPrivacy } from "@/lib/utils";
 import { copyToClipboard } from "@/lib/utils/clipboard";
 import ManualCopyModal from "@/components/ui/manual-copy-modal";
 import { useSettings } from "@/components/providers/settings-provider";
-import { EndpointSyncModal } from "@/components/endpoints/endpoint-sync-modal";
 // 本地定义 EndpointStatus 枚举，后端通过 API 返回字符串
 type EndpointStatus = "ONLINE" | "OFFLINE" | "FAIL" | "DISCONNECT";
 // 后端返回的 Endpoint 基础结构
@@ -284,15 +283,6 @@ export default function EndpointsPage() {
   } = useDisclosure();
   const [selectedEndpoint, setSelectedEndpoint] =
     useState<FormattedEndpoint | null>(null);
-  // 同步实例：先预览主控/面板差异，再由操作者选择方向
-  const [syncEndpoint, setSyncEndpoint] = useState<FormattedEndpoint | null>(
-    null,
-  );
-  const {
-    isOpen: isSyncOpen,
-    onOpen: onSyncOpen,
-    onOpenChange: onSyncOpenChange,
-  } = useDisclosure();
   const [configForm, setConfigForm] = useState<EndpointConfigForm>({
     name: "",
     url: "",
@@ -1022,7 +1012,7 @@ export default function EndpointsPage() {
                     handleAddTunnel(endpoint);
                     break;
                   case "refresTunnel":
-                    handleRefreshTunnels(endpoint);
+                    handleRefreshTunnels(endpoint.id);
                     break;
                   case "delete":
                     handleDeleteClick(endpoint);
@@ -1444,10 +1434,32 @@ export default function EndpointsPage() {
     copyToClipboard(cmd, t("toast.copyInstallSuccess"), showManualCopyModal);
   }
 
-  // 同步实例：先打开预览弹窗，由操作者选择方向后再执行
-  const handleRefreshTunnels = (endpoint: FormattedEndpoint) => {
-    setSyncEndpoint(endpoint);
-    onSyncOpen();
+  // 刷新指定端点的隧道信息
+  const handleRefreshTunnels = async (endpointId: number) => {
+    try {
+      const res = await fetch(buildApiUrl("/api/endpoints"), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: endpointId, action: "refresTunnel" }),
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || t("toast.refreshFailed"));
+      }
+      addToast({
+        title: t("toast.refreshSuccess"),
+        description: data.message || t("toast.refreshSuccessDesc"),
+        color: "success",
+      });
+      await fetchEndpoints();
+    } catch (err) {
+      addToast({
+        title: t("toast.refreshFailed"),
+        description: err instanceof Error ? err.message : t("toast.refreshFailedDesc"),
+        color: "danger",
+      });
+    }
   };
 
   return (
@@ -1861,7 +1873,7 @@ export default function EndpointsPage() {
                               color="secondary"
                               size="sm"
                               variant="light"
-                              onPress={() => handleRefreshTunnels(ep)}
+                              onPress={() => handleRefreshTunnels(ep.id)}
                             >
                               <FontAwesomeIcon icon={faSync} />
                             </Button>
@@ -2286,15 +2298,6 @@ export default function EndpointsPage() {
           )}
         </ModalContent>
       </Modal>
-
-      {/* 同步实例：双向预览 + 确认 */}
-      <EndpointSyncModal
-        endpointId={syncEndpoint?.id ?? null}
-        endpointName={syncEndpoint?.name}
-        isOpen={isSyncOpen}
-        onCompleted={() => void fetchEndpoints()}
-        onOpenChange={onSyncOpenChange}
-      />
     </div>
   );
 }

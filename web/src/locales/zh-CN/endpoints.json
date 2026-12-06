@@ -474,55 +474,6 @@
         "androidVersion": "Android 版本",
         "androidInDevelopment": "正在开发中",
         "androidDescription": "Android 版本正在开发中，敬请期待！"
-      },
-      "syncInstances": {
-        "title": "同步实例",
-        "desc": "先对比主控与面板的实例差异，再选择同步方向。",
-        "descWithName": "主控：{{name}}。先对比主控与面板的实例差异，再选择同步方向。",
-        "loading": "正在对比主控与面板的实例...",
-        "retry": "重试",
-        "unnamed": "未命名",
-        "empty": "无",
-        "cancel": "取消",
-        "summary": {
-          "master": "主控 {{count}} 个实例",
-          "panel": "面板 {{count}} 条记录"
-        },
-        "direction": {
-          "pull": "主控 → 面板",
-          "pullDesc": "以主控为准：新增主控上已有的实例；面板独有记录只有勾选后才删除。",
-          "push": "面板 → 主控",
-          "pushDesc": "以面板为准：把主控上缺失的实例创建上去，不删除、不覆盖主控已有实例。"
-        },
-        "pull": {
-          "create": "将新增到面板",
-          "update": "将更新运行时信息",
-          "delete": "面板独有（主控上没有）",
-          "deleteBlocked": "主控返回 0 个实例，已禁止删除面板记录。若这是重装或新换的主控，请改用“面板 → 主控”。",
-          "confirmDelete": "我确认从面板删除以上 {{count}} 条记录（不可恢复）",
-          "apply": "开始同步",
-          "applyWithDelete": "同步并删除 {{count}} 条"
-        },
-        "push": {
-          "create": "将创建到主控",
-          "adoptChip": "认领",
-          "skip": "已存在，跳过",
-          "masterOnly": "主控独有（不会删除）",
-          "cannotPush": "无法推送",
-          "apply": "推送到主控"
-        },
-        "result": {
-          "title": "同步完成",
-          "created": "创建 {{count}}",
-          "updated": "更新 {{count}}",
-          "deleted": "删除 {{count}}",
-          "adopted": "认领 {{count}}",
-          "skipped": "跳过 {{count}}",
-          "failed": "失败 {{count}}",
-          "failures": "失败明细",
-          "rerun": "重新对比",
-          "close": "完成"
-        }
       }
     },
     "toasts": {

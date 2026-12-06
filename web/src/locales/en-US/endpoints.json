@@ -474,55 +474,6 @@
         "androidVersion": "Android Version",
         "androidInDevelopment": "In Development",
         "androidDescription": "Android version is under development, stay tuned!"
-      },
-      "syncInstances": {
-        "title": "Sync Instances",
-        "desc": "Compare the master and the panel first, then choose a sync direction.",
-        "descWithName": "Endpoint: {{name}}. Compare the master and the panel first, then choose a sync direction.",
-        "loading": "Comparing master and panel instances...",
-        "retry": "Retry",
-        "unnamed": "Unnamed",
-        "empty": "None",
-        "cancel": "Cancel",
-        "summary": {
-          "master": "Master: {{count}} instances",
-          "panel": "Panel: {{count}} records"
-        },
-        "direction": {
-          "pull": "Master → Panel",
-          "pullDesc": "Master is the source: import instances it reports; panel-only records are deleted only after you confirm.",
-          "push": "Panel → Master",
-          "pushDesc": "Panel is the source: create missing instances on the master; never deletes or overwrites existing master instances."
-        },
-        "pull": {
-          "create": "Will be added to the panel",
-          "update": "Runtime info will be updated",
-          "delete": "Panel-only (missing on the master)",
-          "deleteBlocked": "The master returned 0 instances, so deletion is blocked. If this is a reinstalled or replacement master, use Panel → Master instead.",
-          "confirmDelete": "I confirm deleting these {{count}} panel records (irreversible)",
-          "apply": "Start sync",
-          "applyWithDelete": "Sync and delete {{count}}"
-        },
-        "push": {
-          "create": "Will be created on the master",
-          "adoptChip": "Adopt",
-          "skip": "Already exists, skipped",
-          "masterOnly": "Master-only (kept)",
-          "cannotPush": "Cannot push",
-          "apply": "Push to master"
-        },
-        "result": {
-          "title": "Sync finished",
-          "created": "Created {{count}}",
-          "updated": "Updated {{count}}",
-          "deleted": "Deleted {{count}}",
-          "adopted": "Adopted {{count}}",
-          "skipped": "Skipped {{count}}",
-          "failed": "Failed {{count}}",
-          "failures": "Failures",
-          "rerun": "Compare again",
-          "close": "Done"
-        }
       }
     },
     "toasts": {
