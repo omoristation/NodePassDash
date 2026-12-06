@@ -66,6 +66,7 @@ import { useSettings } from "@/components/providers/settings-provider";
 import SystemStatsCharts from "@/components/ui/system-stats-charts";
 import NetworkDebugModal from "@/components/ui/network-debug-modal";
 import { EndpointUpdateCard } from "@/components/endpoints/endpoint-update-card";
+import { EndpointSyncModal } from "@/components/endpoints/endpoint-sync-modal";
 
 // 主控详情接口定义
 interface EndpointDetail {
@@ -142,6 +143,12 @@ export default function EndpointDetailPage() {
     isOpen: isRestoreOpen,
     onOpen: onRestoreOpen,
     onOpenChange: onRestoreOpenChange,
+  } = useDisclosure();
+  // 同步实例（双向预览）
+  const {
+    isOpen: isSyncOpen,
+    onOpen: onSyncOpen,
+    onOpenChange: onSyncOpenChange,
   } = useDisclosure();
   const [backupLoading, setBackupLoading] = useState(false);
   const [backupEnvelope, setBackupEnvelope] = useState<any | null>(null);
@@ -531,35 +538,10 @@ export default function EndpointDetailPage() {
     }
   };
 
-  const handleRefreshTunnels = async () => {
+  // 同步实例：打开双向预览弹窗，确认后再执行
+  const handleRefreshTunnels = () => {
     if (!endpointId) return;
-    try {
-      const response = await fetch(buildApiUrl("/api/endpoints"), {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: Number(endpointId),
-          action: "refresTunnel",
-        }),
-      });
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || t("details.toasts.refreshFailed"));
-      }
-      addToast({
-        title: t("details.toasts.refreshSuccess"),
-        description: data.message || t("details.toasts.refreshSuccessDesc"),
-        color: "success",
-      });
-      await fetchInstances();
-    } catch (error) {
-      addToast({
-        title: t("details.toasts.refreshFailed"),
-        description: error instanceof Error ? error.message : t("details.toasts.refreshFailedDesc"),
-        color: "danger",
-      });
-    }
+    onSyncOpen();
   };
 
   const handleCopyConfig = () => {
@@ -2663,6 +2645,18 @@ export default function EndpointDetailPage() {
           )}
         </ModalContent>
       </Modal>
+
+      {/* 同步实例：双向预览 + 确认 */}
+      <EndpointSyncModal
+        endpointId={endpointId ? Number(endpointId) : null}
+        endpointName={endpointDetail?.name}
+        isOpen={isSyncOpen}
+        onCompleted={() => {
+          void fetchInstances();
+          void fetchEndpointDetail();
+        }}
+        onOpenChange={onSyncOpenChange}
+      />
     </div>
   );
 }

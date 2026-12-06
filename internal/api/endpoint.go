@@ -357,11 +357,17 @@ func (h *EndpointHandler) HandlePatchEndpoint(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, endpoint.EndpointResponse{Success: true, Message: "Endpoint disconnected"})
 	case "refresTunnel":
+		// 兼容旧的“同步实例”动作：只做“主控 → 面板”的新增/更新，不删除面板独有记录。
+		// 删除必须先经过 syncPreview/syncApply 的预览与确认。
 		if err := h.refreshTunnels(id); err != nil {
 			c.JSON(http.StatusInternalServerError, endpoint.EndpointResponse{Success: false, Error: err.Error()})
 			return
 		}
 		c.JSON(http.StatusOK, endpoint.EndpointResponse{Success: true, Message: "Instances synchronized"})
+	case "syncPreview":
+		h.handleSyncPreview(c, id)
+	case "syncApply":
+		h.handleSyncApply(c, id, body)
 	case "updateConfig":
 		// 修改配置：直接更新配置和缓存，SSE会自动使用新的缓存配置
 		var req endpoint.UpdateEndpointRequest
@@ -671,108 +677,12 @@ func buildTunnelFromInstance(endpointID int64, inst nodepass.InstanceResult) *mo
 	return tunnel
 }
 
-// refreshTunnels 同步指定端点的隧道信息
+// refreshTunnels 同步指定端点的隧道信息（兼容旧入口）。
+//
+// 现在只做“主控 → 面板”的新增/更新，不再自动删除面板独有记录：
+// 删除必须先经过同步预览（syncPreview）并由操作者确认（syncApply）。
 func (h *EndpointHandler) refreshTunnels(endpointID int64) error {
-	log.Infof("[API] 刷新端点 %v 的隧道信息", endpointID)
-
-	// 获取实例列表
-	instances, err := nodepass.GetInstances(endpointID)
-	if err != nil {
-		log.Errorf("[API] 获取实例列表失败: %v", err)
-		return fmt.Errorf("获取实例列表失败: %v", err)
-	}
-
-	db := h.endpointService.DB()
-	if db == nil {
-		return fmt.Errorf("数据库连接不可用")
-	}
-
-	// 记录 NodePass 实例 ID，便于后续删除不存在的隧道
-	instanceIDSet := make(map[string]struct{})
-
-	// 使用事务执行
-	err = db.Transaction(func(tx *gorm.DB) error {
-		// 处理每个实例
-		for _, inst := range instances {
-			if inst.Type == "" {
-				log.Debugf("[API] 端点 %d: 跳过空类型实例 %s", endpointID, inst.ID)
-				continue
-			}
-
-			instanceIDSet[inst.ID] = struct{}{}
-
-			// 使用新的 buildTunnelFromInstance 方法构建隧道模型
-			tunnel := buildTunnelFromInstance(endpointID, inst)
-			if tunnel == nil {
-				log.Warnf("[API] 端点 %d: 无法构建隧道模型，跳过实例 %s", endpointID, inst.ID)
-				continue
-			}
-
-			// 检查隧道是否已存在
-			var existingTunnel models.Tunnel
-			err := tx.Where("endpoint_id = ? AND instance_id = ?", endpointID, inst.ID).First(&existingTunnel).Error
-
-			if err == gorm.ErrRecordNotFound {
-				// 创建新隧道 - 类似 handleInitialEvent 逻辑
-				if err = tx.Create(tunnel).Error; err != nil {
-					log.Errorf("[API] 端点 %d: 创建隧道 %s 失败: %v", endpointID, inst.ID, err)
-					return fmt.Errorf("创建隧道失败: %v", err)
-				}
-				log.Infof("[API] 端点 %d: 创建新隧道 %s (%s)", endpointID, inst.ID, tunnel.Name)
-			} else if err != nil {
-				// 查询出错
-				log.Errorf("[API] 端点 %d: 查询隧道 %s 失败: %v", endpointID, inst.ID, err)
-				return fmt.Errorf("查询隧道失败: %v", err)
-			} else {
-				// 实例上报了 URL 才更新配置列；没上报时只更新运行时列
-				updates := nodepass.TunnelToMap(tunnel, inst.URL != "")
-				if err = tx.Model(&models.Tunnel{}).Where("id = ?", existingTunnel.ID).Updates(updates).Error; err != nil {
-					log.Errorf("[API] 端点 %d: 更新隧道 %s 失败: %v", endpointID, inst.ID, err)
-					return fmt.Errorf("更新隧道失败: %v", err)
-				}
-				log.Debugf("[API] 端点 %d: 更新隧道 %s (%s) 运行时信息", endpointID, inst.ID, tunnel.Name)
-			}
-		}
-
-		// 删除不再存在的隧道
-		var existingTunnels []models.Tunnel
-		if err = tx.Select("id, instance_id").Where("endpoint_id = ?", endpointID).Find(&existingTunnels).Error; err != nil {
-			return fmt.Errorf("查询现有隧道失败: %v", err)
-		}
-
-		for _, tunnel := range existingTunnels {
-			if tunnel.InstanceID != nil {
-				if _, exists := instanceIDSet[*tunnel.InstanceID]; !exists {
-					// 先删除相关的操作日志记录，避免外键约束错误
-					if err = tx.Where("tunnel_id = ?", tunnel.ID).Delete(&models.TunnelOperationLog{}).Error; err != nil {
-						log.Warnf("[API] 删除隧道 %d 操作日志失败: %v", tunnel.ID, err)
-					}
-
-					if err = tx.Delete(&models.Tunnel{}, tunnel.ID).Error; err != nil {
-						return fmt.Errorf("删除隧道失败: %v", err)
-					}
-					log.Infof("[API] 端点 %d: 删除不存在的隧道 %d (实例 %s)", endpointID, tunnel.ID, *tunnel.InstanceID)
-				}
-			}
-		}
-
-		log.Debugf("[API] 端点 %d: 隧道信息同步完成", endpointID)
-		return nil
-	})
-
-	// 如果事务成功，异步更新隧道计数和主控信息
-	if err == nil {
-		go func(id int64) {
-			time.Sleep(50 * time.Millisecond)
-
-			// 更新隧道计数
-			updateEndpointTunnelCount(id)
-
-			// 获取并更新主控信息
-			h.fetchAndUpdateEndpointInfo(id)
-		}(endpointID)
-	}
-
+	_, err := h.performPullSync(endpointID, false, false, nil)
 	return err
 }
 
