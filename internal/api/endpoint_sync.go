@@ -12,7 +12,6 @@ import (
 	"NodePassDash/internal/models"
 	"NodePassDash/internal/nodepass"
 
-	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
@@ -291,65 +290,6 @@ func (h *EndpointHandler) loadPanelTunnels(endpointID int64) ([]models.Tunnel, e
 	return rows, nil
 }
 
-// handleSyncPreview 处理同步预览（只读）。
-func (h *EndpointHandler) handleSyncPreview(c *gin.Context, endpointID int64) {
-	name := ""
-	if ep, err := h.endpointService.GetEndpointByID(endpointID); err == nil && ep != nil {
-		name = ep.Name
-	}
-
-	// 先读面板快照、再拉主控实例：这个顺序下，两次读取之间 SSE 新建的记录
-	// 不会出现在面板快照里，不会被误判为“主控上不存在”。
-	panel, err := h.loadPanelTunnels(endpointID)
-	if err != nil {
-		c.JSON(500, gin.H{"success": false, "error": err.Error()})
-		return
-	}
-	master, err := nodepass.GetInstances(endpointID)
-	if err != nil {
-		c.JSON(400, gin.H{"success": false, "error": "获取主控实例失败: " + err.Error()})
-		return
-	}
-
-	c.JSON(200, gin.H{"success": true, "data": buildSyncPreview(endpointID, name, master, panel)})
-}
-
-// handleSyncApply 执行同步。
-func (h *EndpointHandler) handleSyncApply(c *gin.Context, endpointID int64, body map[string]interface{}) {
-	direction, _ := body["direction"].(string)
-
-	var (
-		result *SyncApplyResult
-		err    error
-	)
-	switch direction {
-	case "pull":
-		deleteMissing, _ := body["deleteMissing"].(bool)
-		force, _ := body["force"].(bool)
-		// 预览确认过的那批实例 ID：执行时只删这些，避免两次请求之间主控变化导致多删。
-		var confirmed map[string]struct{}
-		if raw, ok := body["deleteInstanceIds"].([]interface{}); ok && len(raw) > 0 {
-			confirmed = make(map[string]struct{}, len(raw))
-			for _, v := range raw {
-				if id, ok := v.(string); ok && id != "" {
-					confirmed[id] = struct{}{}
-				}
-			}
-		}
-		result, err = h.performPullSync(endpointID, deleteMissing, force, confirmed)
-	case "push":
-		result, err = h.performPushSync(endpointID)
-	default:
-		c.JSON(400, gin.H{"success": false, "error": "不支持的同步方向"})
-		return
-	}
-	if err != nil {
-		c.JSON(400, gin.H{"success": false, "error": err.Error()})
-		return
-	}
-	c.JSON(200, gin.H{"success": true, "data": result})
-}
-
 // syncAfterApply 同步完成后刷新端点计数和系统信息。
 func (h *EndpointHandler) syncAfterApply(endpointID int64) {
 	go func(id int64) {
@@ -359,11 +299,11 @@ func (h *EndpointHandler) syncAfterApply(endpointID int64) {
 	}(endpointID)
 }
 
-// performPullSync 主控 → 面板。deleteMissing 为 true 时才删除面板独有记录；
-// 主控返回 0 个实例而面板非空时，除非 force=true，否则拒绝删除。
-// confirmed 是预览里用户确认删除的实例 ID 集合：非空时只删除这些 ID，
-// 预览之后主控上新增/变化的实例不会因为重新对账被顺带删掉。
-func (h *EndpointHandler) performPullSync(endpointID int64, deleteMissing, force bool, confirmed map[string]struct{}) (*SyncApplyResult, error) {
+// performPullSync 主控 → 面板：以主控为准新增/更新，并删除主控上不存在的面板记录。
+//
+// 调用方（refreshTunnels）已经排除了“主控为空、面板有记录”的情况；这里重复
+// 检查一次作为竞态兜底：如果两次读取之间主控变成空列表，直接中止，避免误删。
+func (h *EndpointHandler) performPullSync(endpointID int64) (*SyncApplyResult, error) {
 	// 先读面板快照、再拉主控实例，避免把两次读取之间 SSE 新建的记录误判为待删除。
 	panel, err := h.loadPanelTunnels(endpointID)
 	if err != nil {
@@ -375,12 +315,11 @@ func (h *EndpointHandler) performPullSync(endpointID int64, deleteMissing, force
 	}
 	master = usableMasterInstances(master)
 
-	result := &SyncApplyResult{Direction: "pull"}
-	preview := buildSyncPreview(endpointID, "", master, panel)
-	if preview.Pull.DeleteBlocked && deleteMissing && !force {
-		return nil, fmt.Errorf("主控返回 0 个实例，但面板中有 %d 条记录。为避免误删，已取消同步；"+
-			"若这是重装或新换的主控，请改用“面板 → 主控”把记录推送到主控", len(panel))
+	if len(master) == 0 && len(panel) > 0 {
+		return nil, fmt.Errorf("主控返回 0 个实例，但面板中有 %d 条记录。为避免误删，已取消同步", len(panel))
 	}
+
+	result := &SyncApplyResult{Direction: "pull"}
 
 	masterIDs := make(map[string]struct{}, len(master))
 	for _, inst := range master {
@@ -418,29 +357,12 @@ func (h *EndpointHandler) performPullSync(endpointID int64, deleteMissing, force
 			}
 		}
 
-		if !deleteMissing {
-			result.Skipped = len(preview.Pull.Delete)
-			if preview.Pull.DeleteBlocked {
-				result.Warning = "主控返回 0 个实例；为避免误删，未删除任何面板记录。如需把面板实例恢复到主控，请选择“面板 → 主控”"
-			} else if result.Skipped > 0 {
-				result.Warning = fmt.Sprintf("已同步；%d 条面板独有记录未删除（删除需要确认）", result.Skipped)
-			}
-			return nil
-		}
-
 		for _, row := range panel {
 			if row.InstanceID == nil || *row.InstanceID == "" {
 				continue
 			}
 			if _, ok := masterIDs[*row.InstanceID]; ok {
 				continue
-			}
-			if len(confirmed) > 0 {
-				if _, ok := confirmed[*row.InstanceID]; !ok {
-					// 预览之后才出现的面板记录不在用户确认范围内，保留。
-					result.Skipped++
-					continue
-				}
 			}
 			if derr := tx.Where("tunnel_id = ?", row.ID).Delete(&models.TunnelOperationLog{}).Error; derr != nil {
 				log.Warnf("[Sync] 删除隧道 %d 操作日志失败: %v", row.ID, derr)

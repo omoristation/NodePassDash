@@ -357,17 +357,13 @@ func (h *EndpointHandler) HandlePatchEndpoint(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, endpoint.EndpointResponse{Success: true, Message: "Endpoint disconnected"})
 	case "refresTunnel":
-		// 兼容旧的“同步实例”动作：只做“主控 → 面板”的新增/更新，不删除面板独有记录。
-		// 删除必须先经过 syncPreview/syncApply 的预览与确认。
+		// 一键同步：主控为空而面板有记录时自动把面板实例推送到主控（恢复实例），
+		// 其余情况按主控为准确认同步。
 		if err := h.refreshTunnels(id); err != nil {
 			c.JSON(http.StatusInternalServerError, endpoint.EndpointResponse{Success: false, Error: err.Error()})
 			return
 		}
 		c.JSON(http.StatusOK, endpoint.EndpointResponse{Success: true, Message: "Instances synchronized"})
-	case "syncPreview":
-		h.handleSyncPreview(c, id)
-	case "syncApply":
-		h.handleSyncApply(c, id, body)
 	case "updateConfig":
 		// 修改配置：直接更新配置和缓存，SSE会自动使用新的缓存配置
 		var req endpoint.UpdateEndpointRequest
@@ -708,7 +704,7 @@ func (h *EndpointHandler) refreshTunnels(endpointID int64) error {
 		return nil
 	}
 
-	_, err = h.performPullSync(endpointID, true, false, nil)
+	_, err = h.performPullSync(endpointID)
 	return err
 }
 
