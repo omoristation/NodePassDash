@@ -114,7 +114,7 @@ interface Endpoint {
   name: string;
 }
 
-// 排序设置的本地存储：与“每页显示数量”一致，刷新/重开页面后保留
+//diy 排序设置的本地存储：与“每页显示数量”一致，刷新/重开页面后保留
 const TUNNEL_SORT_STORAGE_KEY = "tunnels-sort";
 const TUNNEL_SORT_KEYS = [
   "id",
@@ -236,7 +236,7 @@ export default function TunnelsPage() {
     new Set<string>(),
   );
 
-  // 排序状态 - 默认不选中（后端默认按权重降序）；优先恢复上次保存的排序
+  //diy 排序状态 - 默认不选中（后端默认按权重降序）；优先恢复上次保存的排序
   const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor>(
     loadSavedSortDescriptor,
   );
@@ -261,7 +261,7 @@ export default function TunnelsPage() {
     setSortDescriptor(descriptor);
   };
 
-  // 记住排序设置（与“每页显示数量”一致，所有排序入口都会经过这里）
+  //diy 记住排序设置（与“每页显示数量”一致，所有排序入口都会经过这里）
   React.useEffect(() => {
     if (typeof window === "undefined") return;
 
