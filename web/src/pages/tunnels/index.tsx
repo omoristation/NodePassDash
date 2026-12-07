@@ -114,6 +114,50 @@ interface Endpoint {
   name: string;
 }
 
+// 排序设置的本地存储：与“每页显示数量”一致，刷新/重开页面后保留
+const TUNNEL_SORT_STORAGE_KEY = "tunnels-sort";
+const TUNNEL_SORT_KEYS = [
+  "id",
+  "sorts",
+  "type",
+  "name",
+  "endpoint_id",
+  "status",
+  "services",
+] as const;
+
+function loadSavedSortDescriptor(): SortDescriptor {
+  const fallback = {
+    column: undefined,
+    direction: "descending",
+  } as unknown as SortDescriptor;
+
+  if (typeof window === "undefined") return fallback;
+
+  try {
+    const raw = localStorage.getItem(TUNNEL_SORT_STORAGE_KEY);
+    if (!raw) return fallback;
+
+    const saved = JSON.parse(raw) as {
+      column?: unknown;
+      direction?: unknown;
+    };
+    const column =
+      typeof saved.column === "string" &&
+      (TUNNEL_SORT_KEYS as readonly string[]).includes(saved.column)
+        ? saved.column
+        : undefined;
+    const direction =
+      saved.direction === "ascending" || saved.direction === "descending"
+        ? saved.direction
+        : "descending";
+
+    return { column, direction } as unknown as SortDescriptor;
+  } catch {
+    return fallback;
+  }
+}
+
 export default function TunnelsPage() {
   const { t } = useTranslation("tunnels");
   const navigate = useNavigate();
@@ -192,11 +236,10 @@ export default function TunnelsPage() {
     new Set<string>(),
   );
 
-  // 排序状态 - 默认不选中（后端默认按权重降序）
-  const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor>({
-    column: undefined,
-    direction: "descending",
-  } as unknown as SortDescriptor);
+  // 排序状态 - 默认不选中（后端默认按权重降序）；优先恢复上次保存的排序
+  const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor>(
+    loadSavedSortDescriptor,
+  );
 
   // 排序选项配置
   const sortOptions = useMemo(
@@ -217,6 +260,23 @@ export default function TunnelsPage() {
     console.log("排序变化:", descriptor);
     setSortDescriptor(descriptor);
   };
+
+  // 记住排序设置（与“每页显示数量”一致，所有排序入口都会经过这里）
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    try {
+      localStorage.setItem(
+        TUNNEL_SORT_STORAGE_KEY,
+        JSON.stringify({
+          column: sortDescriptor.column ? String(sortDescriptor.column) : null,
+          direction: sortDescriptor.direction,
+        }),
+      );
+    } catch {
+      // 隐私模式/存储被禁用时忽略，不影响页面使用
+    }
+  }, [sortDescriptor]);
 
   // 获取实例列表
   const fetchTunnels = useCallback(async () => {
