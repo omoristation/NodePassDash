@@ -165,7 +165,7 @@ type Client struct {
 }
 
 // Close 关闭客户端连接：标记断开，并等待正在进行的写入结束。
-// handler 返回后 ResponseWriter 不再可用，所以必须先排空写入。
+//diy 修复实时日志输出进程崩溃 handler 返回后 ResponseWriter 不再可用，所以必须先排空写入。
 func (c *Client) Close() {
 	c.SetDisconnected(true)
 	c.writeMu.Lock()
@@ -181,7 +181,7 @@ func (c *Client) Send(data []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 
-	// 持锁后再检查一次：Close 可能刚刚标记断开
+	//diy 修复实时日志输出进程崩溃 持锁后再检查一次：Close 可能刚刚标记断开
 	if c.IsDisconnected() {
 		return errors.New("客户端已断开连接")
 	}

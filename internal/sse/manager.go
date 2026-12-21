@@ -634,14 +634,14 @@ func (m *Manager) StartWorkers(n int) {
 	}
 }
 
-// workerLoop 持续从 m.jobs 获取事件并处理
+//diy workerLoop 持续从 m.jobs 获取事件并处理
 func (m *Manager) workerLoop() {
 	for job := range m.jobs {
 		m.handleJob(job)
 	}
 }
 
-// handleJob 处理单条事件，并兜底捕获 panic。
+//diy 修复实时日志输出进程崩溃 handleJob 处理单条事件，并兜底捕获 panic。
 // worker 不在 HTTP handler 的 goroutine 里，panic 不会被 gin/net-http 的 Recovery
 // 捕获，会直接导致整个进程退出，所以这里必须自行 recover。
 func (m *Manager) handleJob(job eventJob) {

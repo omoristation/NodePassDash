@@ -165,7 +165,7 @@ func (s *Service) RemoveClient(clientID string) {
 func (s *Service) SubscribeToTunnel(clientID, tunnelID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
+        //diy 修复实时日志输出进程崩溃
 	client, exists := s.clients[clientID]
 	if !exists || client == nil {
 		log.Warnf("客户端 %s 不存在，无法订阅隧道 %s", clientID, tunnelID)
@@ -402,7 +402,7 @@ func (s *Service) handleLogEvent(payload SSEResp) {
 		return
 	}
 
-	// 检查是否有日志内容（缺少 logs 字段时不要解引用 nil）
+	// 检查是否有日志内容（缺少 logs 字段时不要解引用 nil） //diy 修复实时日志输出进程崩溃
 	if payload.Logs == nil || *payload.Logs == "" {
 		log.Debugf("[Master-%d]隧道 %s 日志事件内容为空，跳过文件写入", payload.EndpointID, payload.Instance.ID)
 		return
@@ -536,6 +536,7 @@ func (s *Service) sendTunnelUpdateByInstanceId(instanceID string, data SSEResp) 
 	clientList := make([]*Client, 0, len(subscribers))
 	clientIDs := make([]string, 0, len(subscribers))
 	for clientID, client := range subscribers {
+        //diy 修复实时日志输出进程崩溃
 		if client == nil {
 			continue
 		}
