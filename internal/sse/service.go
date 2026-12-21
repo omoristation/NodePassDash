@@ -166,10 +166,15 @@ func (s *Service) SubscribeToTunnel(clientID, tunnelID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	client, exists := s.clients[clientID]
+	if !exists || client == nil {
+		log.Warnf("客户端 %s 不存在，无法订阅隧道 %s", clientID, tunnelID)
+		return
+	}
 	if s.tunnelSubs[tunnelID] == nil {
 		s.tunnelSubs[tunnelID] = make(map[string]*Client)
 	}
-	s.tunnelSubs[tunnelID][clientID] = s.clients[clientID]
+	s.tunnelSubs[tunnelID][clientID] = client
 	log.Infof("客户端 %s 订阅隧道 %s", clientID, tunnelID)
 }
 
@@ -397,8 +402,8 @@ func (s *Service) handleLogEvent(payload SSEResp) {
 		return
 	}
 
-	// 检查是否有日志内容
-	if *payload.Logs == "" {
+	// 检查是否有日志内容（缺少 logs 字段时不要解引用 nil）
+	if payload.Logs == nil || *payload.Logs == "" {
 		log.Debugf("[Master-%d]隧道 %s 日志事件内容为空，跳过文件写入", payload.EndpointID, payload.Instance.ID)
 		return
 	}
@@ -531,6 +536,9 @@ func (s *Service) sendTunnelUpdateByInstanceId(instanceID string, data SSEResp) 
 	clientList := make([]*Client, 0, len(subscribers))
 	clientIDs := make([]string, 0, len(subscribers))
 	for clientID, client := range subscribers {
+		if client == nil {
+			continue
+		}
 		clientList = append(clientList, client)
 		clientIDs = append(clientIDs, clientID)
 	}

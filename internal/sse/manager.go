@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -636,8 +637,20 @@ func (m *Manager) StartWorkers(n int) {
 // workerLoop 持续从 m.jobs 获取事件并处理
 func (m *Manager) workerLoop() {
 	for job := range m.jobs {
-		m.processPayload(job.endpointID, job.payload)
+		m.handleJob(job)
 	}
+}
+
+// handleJob 处理单条事件，并兜底捕获 panic。
+// worker 不在 HTTP handler 的 goroutine 里，panic 不会被 gin/net-http 的 Recovery
+// 捕获，会直接导致整个进程退出，所以这里必须自行 recover。
+func (m *Manager) handleJob(job eventJob) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Errorf("[Master-%d#SSE]处理事件时发生 panic: %v\n%s", job.endpointID, r, debug.Stack())
+		}
+	}()
+	m.processPayload(job.endpointID, job.payload)
 }
 
 type SSEResp struct {

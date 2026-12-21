@@ -158,24 +158,33 @@ type Client struct {
 	Writer       http.ResponseWriter
 	disconnected bool
 	mu           sync.RWMutex
+	// writeMu 串行化对 ResponseWriter 的写入。
+	// SSE 事件由多个 worker 并发处理，而 net/http 的 ResponseWriter 不允许并发
+	// Write/Flush（会 panic 并带崩整个进程），所有写入必须经过这把锁。
+	writeMu sync.Mutex
 }
 
-// Close 关闭客户端连接
+// Close 关闭客户端连接：标记断开，并等待正在进行的写入结束。
+// handler 返回后 ResponseWriter 不再可用，所以必须先排空写入。
 func (c *Client) Close() {
-	// 这里可以实现关闭逻辑，例如关闭Writer
-	// 目前是一个空实现
+	c.SetDisconnected(true)
+	c.writeMu.Lock()
+	c.writeMu.Unlock()
 }
 
 // Send 发送数据给客户端
 func (c *Client) Send(data []byte) error {
-	// 检查客户端是否已断开
-	if c.IsDisconnected() {
-		return errors.New("客户端已断开连接")
-	}
-
 	// 使用标准SSE格式发送数据
 	// 格式: "data: {json数据}\n\n"
 	sseData := fmt.Sprintf("data: %s\n\n", string(data))
+
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+
+	// 持锁后再检查一次：Close 可能刚刚标记断开
+	if c.IsDisconnected() {
+		return errors.New("客户端已断开连接")
+	}
 
 	// 直接写入HTTP响应流
 	_, err := c.Writer.Write([]byte(sseData))
